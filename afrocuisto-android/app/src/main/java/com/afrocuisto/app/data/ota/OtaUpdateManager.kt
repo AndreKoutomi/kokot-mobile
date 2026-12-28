@@ -302,10 +302,12 @@ class OtaUpdateManager(private val context: Context) {
                                 downloadedBytes = 0L
                             )
                         }
-                        if (installsWithoutConfirmation() && isOnUnmeteredNetwork()) {
-                            // Nothing to ask the user: fetched now on Wi-Fi, installed when they leave Kokot.
-                            startHighSpeedDownload()
-                        } else {
+                        if (installsWithoutConfirmation()) {
+                            // Nothing to ask the user: a job fetches it on Wi-Fi, even once they have
+                            // left Kokot, and it is installed after.
+                            OtaDownloadJobService.schedule(appContext, release.sizeBytes)
+                        }
+                        if (!installsWithoutConfirmation() || !isOnUnmeteredNetwork()) {
                             AppUpdateNotificationManager.showUpdateAvailable(
                                 context = appContext,
                                 release = release,
@@ -521,6 +523,32 @@ class OtaUpdateManager(private val context: Context) {
         return archivePackage.isNullOrBlank() || archivePackage == appContext.packageName
     }
 
+    /**
+     * Run by [OtaDownloadJobService]: fetches the update on Wi-Fi, whether Kokot is on screen or not.
+     * In a process Android has just started for the job, the update is looked up first.
+     * [onFinished] gets true when the job should run again (network failure).
+     */
+    internal fun downloadInBackground(onFinished: (retry: Boolean) -> Unit) {
+        managerScope.launch {
+            val before = _state.value
+            if (before.availableRelease == null && before.status != OtaStatus.CHECKING) checkForUpdates()
+            activeJob?.join()
+            if (_state.value.status == OtaStatus.UPDATE_AVAILABLE && installsWithoutConfirmation()) {
+                startHighSpeedDownload()
+            }
+            if (_state.value.status == OtaStatus.DOWNLOADING) activeJob?.join()
+            val after = _state.value.status
+            // Ready while the user is elsewhere: the install job takes over.
+            if (after == OtaStatus.READY_TO_INSTALL && !isAppInForeground) onAppBackgrounded()
+            onFinished(after == OtaStatus.ERROR)
+        }
+    }
+
+    /** Android stopped the download job: the partial file is dropped, the next run starts over. */
+    internal fun stopBackgroundDownload() {
+        if (_state.value.status == OtaStatus.DOWNLOADING) cancelDownload()
+    }
+
     enum class BackgroundInstall { NOTHING_TO_DO, RETRY_LATER, STARTED }
 
     /**
@@ -686,8 +714,12 @@ class OtaUpdateManager(private val context: Context) {
 
     /** The user left Kokot: a ready update that needs no confirmation is installed a little later. */
     private fun onAppBackgrounded() {
-        if (_state.value.status == OtaStatus.READY_TO_INSTALL && installsWithoutConfirmation()) {
-            OtaInstallJobService.schedule(appContext)
+        if (!installsWithoutConfirmation()) return
+        when (_state.value.status) {
+            OtaStatus.READY_TO_INSTALL -> OtaInstallJobService.schedule(appContext)
+            // Started from the update page: a job keeps it going on Wi-Fi once Kokot is frozen.
+            OtaStatus.DOWNLOADING -> OtaDownloadJobService.schedule(appContext, _state.value.totalBytes)
+            else -> Unit
         }
     }
 
