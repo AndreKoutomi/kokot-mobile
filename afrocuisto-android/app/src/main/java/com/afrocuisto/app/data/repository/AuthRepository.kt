@@ -1658,6 +1658,29 @@ class AuthRepository(
     }
 
     /**
+     * Tells the server the app is on screen (migration 26), so the admin sees who is active,
+     * how often and for how long. The server reads the version and phone from the User-Agent.
+     */
+    suspend fun pingActivity(screen: String?) = withContext(Dispatchers.IO) {
+        withAuthenticatedToken { baseUrl, session ->
+            val payload = buildJsonObject {
+                put("p_os_version", Build.VERSION.RELEASE)
+                put("p_screen", screen?.take(80))
+            }.toString()
+
+            val request = Request.Builder()
+                .url("$baseUrl/rest/v1/rpc/app_ping")
+                .addHeader("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+
+            runCatching { httpClient.newCall(request).execute().close() }
+        }
+    }
+
+    /**
      * Asks whether the account was opened on another device since. If so, signs out here and
      * leaves the reason in [replacedSession]. False when offline: nothing is known then.
      */

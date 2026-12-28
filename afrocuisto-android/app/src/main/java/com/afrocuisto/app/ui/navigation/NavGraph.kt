@@ -70,6 +70,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -152,6 +153,9 @@ import com.afrocuisto.app.ui.i18n.tr
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+
+/** How often the app tells the server it is on screen (migration 26). */
+private const val ACTIVITY_PING_MS = 5 * 60_000L
 
 @Composable
 fun NavGraph(
@@ -516,10 +520,24 @@ fun NavGraph(
     }
 
     // One device at a time: the account opened elsewhere closes this one on the spot.
+    // Meanwhile the app tells the server it is on screen: on arrival, then every 5 minutes.
     val lifecycleOwner = LocalLifecycleOwner.current
+    val activityScreen by rememberUpdatedState(
+        when {
+            activeRecipeId != null -> "Recette"
+            isAiChefOpen -> "Chef IA"
+            else -> Screen.activityLabel(currentRoute)
+        }
+    )
     LaunchedEffect(authSession.isAuthenticated, authSession.userId, isOnline) {
         if (authSession.isAuthenticated && isOnline) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    while (true) {
+                        authRepository.pingActivity(activityScreen)
+                        delay(ACTIVITY_PING_MS)
+                    }
+                }
                 SessionWatcher(authRepository).watch()
             }
         }

@@ -45,6 +45,22 @@ sealed class Screen(val route: String, val tips: TipSurface?) {
         }
 
         fun tipsOf(route: String?): TipSurface? = all.firstOrNull { it.route == route }?.tips
+
+        /** The screen's name as the admin's activity tracking shows it (migration 26). */
+        fun activityLabel(route: String?): String? = when (route?.substringBefore('/')) {
+            Home.route -> "Accueil"
+            Recipes.route -> "Recettes"
+            Favorites.route -> "Favoris"
+            Market.route -> "Marché"
+            Community.route -> "Communauté"
+            AiChef.route -> "Chef IA"
+            Profile.route, AccountProfile.route -> "Profil"
+            "recipe_detail" -> "Recette"
+            "category_recipes" -> "Catégorie"
+            MealPlanner.route -> "Planning des repas"
+            Kids.route -> "Espace enfants"
+            else -> null
+        }
     }
 }
 
