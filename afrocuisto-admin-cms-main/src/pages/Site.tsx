@@ -2,15 +2,16 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { FormError } from '../components/TwoFactor';
 import { ExternalLink, RefreshCw } from '../components/SolarIcons';
+import { PeriodPicker } from '../components/site/PeriodPicker';
 import { DayBars, Empty, Panel, RankList, Tile, type Rank } from '../components/site/StatsParts';
+import { VisitLog } from '../components/site/VisitLog';
 import { errorText } from '../lib/adminAccounts';
 import {
-    DEVICES, MARKS, METRICS, fetchAppVersions, fetchSiteStats, fmt, formatMetric, labels, markOf, pageLabel,
-    type AppVersion, type Mark, type Metric, type SiteStats, type SpeedRow,
+    DEVICES, MARKS, METRICS, fetchAppVersions, fetchSiteStats, fmt, formatMetric, isoDay, labels, markOf, pageLabel, spanOf,
+    type AppVersion, type Dim, type Mark, type Metric, type Period, type SiteStats, type SpeedRow,
 } from '../lib/siteStats';
 import './site.css';
 
-const PERIODS = [7, 30, 90];
 /** En dessous, une ou deux connexions lentes suffisent à fausser le résultat. */
 const FEW_MEASURES = 20;
 
@@ -29,7 +30,7 @@ function compare({ stats, days }: ViewProps, key: Total) {
     return { now: stats.totals.current[key], before: stats.totals.previous[key], days };
 }
 
-const dimRanks = (stats: SiteStats, dim: 'sources' | 'countries' | 'devices' | 'browsers'): Rank[] =>
+const dimRanks = (stats: SiteStats, dim: Dim): Rank[] =>
     (stats.dims[dim] ?? []).map(row => ({ key: row.key ?? '', label: labels[dim](row.key), value: row.visitors, detail: percent(row.visitors, stats.totals.current.visitors) }));
 
 const pageRanks = (stats: SiteStats): Rank[] =>
@@ -91,10 +92,18 @@ function Visits(props: ViewProps) {
                 <Panel title="Pages" note="Nombre de vues"><RankList rows={pageRanks(stats)} empty={NO_VISIT} /></Panel>
                 <Panel title="Provenance" note="Visiteurs selon le site ou l’app d’où ils arrivent"><RankList rows={dimRanks(stats, 'sources')} empty={NO_VISIT} /></Panel>
                 <Panel title="Pays" note="Visiteurs"><RankList rows={dimRanks(stats, 'countries')} empty={NO_VISIT} /></Panel>
+                <Panel title="Villes" note="Visiteurs, ville approximative"><RankList rows={dimRanks(stats, 'cities')} limit={10} empty={NO_VISIT} /></Panel>
                 <div className="st-stack">
                     <Panel title="Appareils" note="Visiteurs"><RankList rows={dimRanks(stats, 'devices')} empty={NO_VISIT} /></Panel>
                     <Panel title="Navigateurs" note="Visiteurs"><RankList rows={dimRanks(stats, 'browsers')} empty={NO_VISIT} /></Panel>
                 </div>
+                <div className="st-stack">
+                    <Panel title="Systèmes" note="Visiteurs"><RankList rows={dimRanks(stats, 'systems')} empty={NO_VISIT} /></Panel>
+                    <Panel title="Modèles" note="Visiteurs"><RankList rows={dimRanks(stats, 'models')} limit={10} empty={NO_VISIT} /></Panel>
+                </div>
+                <Panel title="Détail des visites" wide note="Une ligne par personne et par jour, les plus récentes d’abord. Le lendemain, la même personne compte comme une nouvelle ligne.">
+                    <VisitLog visits={stats.visits} empty={NO_VISIT} />
+                </Panel>
             </div>
             <p className="st-foot">
                 Pour les mots tapés dans Google, ouvrez <a href="https://search.google.com/search-console?resource_id=https%3A%2F%2Fkokotcuisines.com%2F" target="_blank" rel="noreferrer">Search Console <ExternalLink size={13} /></a>.
@@ -181,7 +190,7 @@ function Downloads(props: ViewProps) {
     const [error, setError] = useState<string | null>(null);
     useEffect(() => { fetchAppVersions().then(setVersions).catch(err => setError(errorText(err))); }, []);
 
-    const by = (dim: 'sources' | 'countries' | 'devices'): Rank[] => (stats.dims[dim] ?? [])
+    const by = (dim: Dim): Rank[] => (stats.dims[dim] ?? [])
         .filter(row => row.downloads > 0)
         .sort((a, b) => b.downloads - a.downloads)
         .map(row => ({ key: row.key ?? '', label: labels[dim](row.key), value: row.downloads, detail: `sur ${plural(row.visitors, 'visiteur', 'visiteurs')}` }));
@@ -200,6 +209,11 @@ function Downloads(props: ViewProps) {
                 </Panel>
                 <Panel title="Provenance"><RankList rows={by('sources')} empty={none} /></Panel>
                 <Panel title="Pays"><RankList rows={by('countries')} empty={none} /></Panel>
+                <Panel title="Villes"><RankList rows={by('cities')} limit={10} empty={none} /></Panel>
+                <Panel title="Systèmes"><RankList rows={by('systems')} empty={none} /></Panel>
+                <Panel title="Appareils qui ont téléchargé l’app" wide note="Une ligne par personne et par jour, les plus récentes d’abord.">
+                    <VisitLog visits={stats.visits?.filter(visit => visit.downloaded)} empty={none} showDownload={false} />
+                </Panel>
                 <Panel title="Fichiers récupérés sur GitHub, par version" wide note="Surtout des mises à jour lancées depuis l’app. Total depuis la sortie de chaque version, tests compris.">
                     {error ? <Empty>{error}</Empty> : !versions ? <div className="loader" aria-label="Chargement" /> : (
                         <RankList rows={versions.slice(0, 10).map(version => ({ key: String(version.build), label: `Version ${version.build}, du ${dateLabel(version.publishedAt)}`, value: version.downloads }))} empty="Aucune version publiée." />
@@ -211,13 +225,18 @@ function Downloads(props: ViewProps) {
 }
 
 export function SitePages() {
-    const [days, setDays] = useState(30);
+    const [period, setPeriod] = useState<Period>(30);
     const [result, setResult] = useState<ViewProps | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback((isCurrent: () => boolean = () => true) => fetchSiteStats(days)
-        .then(stats => { if (isCurrent()) { setResult({ stats, days }); setError(null); } })
-        .catch(err => { if (isCurrent()) setError(errorText(err)); }), [days]);
+    const load = useCallback((isCurrent: () => boolean = () => true) => fetchSiteStats(period)
+        .then(stats => {
+            if (!isCurrent()) return;
+            setResult({ stats, days: typeof period === 'number' ? period : spanOf(period.from, period.to) });
+            setError(null);
+        })
+        // Sans cela, les chiffres de la période d’avant resteraient affichés sous le nouveau choix.
+        .catch(err => { if (isCurrent()) { setResult(null); setError(errorText(err)); } }), [period]);
 
     useEffect(() => {
         let current = true;
@@ -231,11 +250,7 @@ export function SitePages() {
     return (
         <div className="site-stats">
             <div className="toolbar">
-                <div className="segmented" role="group" aria-label="Période">
-                    {PERIODS.map(period => (
-                        <button key={period} type="button" className={`segmented-item${period === days ? ' is-active' : ''}`} aria-pressed={period === days} onClick={() => setDays(period)}>{period} jours</button>
-                    ))}
-                </div>
+                <PeriodPicker value={period} onChange={setPeriod} since={result?.stats.since ? isoDay(new Date(result.stats.since)) : null} />
                 <div className="toolbar-end">
                     {result && <span className="text-muted">{result.stats.since ? `Mesuré depuis le ${dateLabel(result.stats.since)}` : 'Aucune mesure reçue pour l’instant'}</span>}
                     <button type="button" className="row-action" onClick={() => load()} aria-label="Actualiser" title="Actualiser"><RefreshCw size={16} /></button>

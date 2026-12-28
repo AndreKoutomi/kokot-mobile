@@ -8,6 +8,27 @@ export interface PageRow { key: string; views: number; visitors: number }
 export type Metric = 'lcp' | 'inp' | 'cls' | 'fcp' | 'ttfb';
 export interface SpeedRow { metric: Metric; device: string | null; p75: number; n: number; good: number; mid: number; bad: number }
 export interface SlowPage { key: string; n: number; lcp: number | null; inp: number | null; cls: number | null }
+export type Dim = 'sources' | 'countries' | 'devices' | 'browsers' | 'systems' | 'models' | 'cities';
+/** Une personne sur une journée : son empreinte change chaque jour. */
+export interface Visit {
+    id: string;
+    first_at: string;
+    last_at: string;
+    views: number;
+    paths: string[];
+    downloaded: boolean;
+    source: string | null;
+    country: string | null;
+    region: string | null;
+    city: string | null;
+    device: string | null;
+    os: string | null;
+    os_version: string | null;
+    model: string | null;
+    browser: string | null;
+    screen: string | null;
+    lang: string | null;
+}
 
 export interface SiteStats {
     /** Première mesure reçue. */
@@ -15,15 +36,27 @@ export interface SiteStats {
     totals: { current: Totals; previous: Totals };
     daily: Day[];
     pages: PageRow[];
-    dims: Partial<Record<'sources' | 'countries' | 'devices' | 'browsers', DimRow[]>>;
+    dims: Partial<Record<Dim, DimRow[]>>;
     speed: SpeedRow[];
     slow_pages: SlowPage[];
+    /** Absent tant que la migration 25 n’est pas appliquée. */
+    visits?: Visit[];
 }
 
-export async function fetchSiteStats(days: number): Promise<SiteStats> {
+/** Les N derniers jours, ou des dates choisies (AAAA-MM-JJ, bornes comprises). */
+export type Period = number | { from: string; to: string };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Date dans le fuseau de l’appareil, au format AAAA-MM-JJ. */
+export const isoDay = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+/** Nombre de jours de from à to, bornes comprises. */
+export const spanOf = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+
+export async function fetchSiteStats(period: Period): Promise<SiteStats> {
     const { data: { session } } = await supabase.auth.getSession();
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const res = await fetch(`/api/site-stats?days=${days}&tz=${encodeURIComponent(tz)}`, {
+    const range = typeof period === 'number' ? `days=${period}` : `from=${period.from}&to=${period.to}`;
+    const res = await fetch(`/api/site-stats?${range}&tz=${encodeURIComponent(tz)}`, {
         headers: { 'x-admin-auth': `Bearer ${session?.access_token ?? ''}` },
     });
     const data = await res.json().catch(() => null);
@@ -71,11 +104,33 @@ const SOURCES: Record<string, string> = { google: 'Google', facebook: 'Facebook'
 export const DEVICES: Record<string, string> = { phone: 'Téléphone', tablet: 'Tablette', computer: 'Ordinateur' };
 const countries = new Intl.DisplayNames(['fr'], { type: 'region' });
 
-export const labels = {
-    sources: (key: string | null) => (key ? SOURCES[key] ?? key : 'Accès direct ou inconnu'),
-    countries: (key: string | null) => (key && /^[A-Z]{2}$/.test(key) ? countries.of(key) ?? key : 'Pays inconnu'),
-    devices: (key: string | null) => DEVICES[key ?? ''] ?? 'Inconnu',
-    browsers: (key: string | null) => key ?? 'Inconnu',
+const countryLabel = (key: string | null) => (key && /^[A-Z]{2}$/.test(key) ? countries.of(key) ?? key : 'Pays inconnu');
+
+/** Les codes des fabricants les plus courants, pour un nom plus parlant. */
+const BRANDS: Array<[RegExp, string]> = [[/^SM-/, 'Samsung'], [/^CPH\d/, 'Oppo'], [/^RMX\d/, 'Realme'], [/^(M\d{4}|2\d{5})[A-Z0-9]*$/, 'Xiaomi'], [/^V2\d{3}/, 'vivo']];
+export function modelLabel(model: string | null) {
+    if (!model) return null;
+    const brand = BRANDS.find(([pattern]) => pattern.test(model))?.[1];
+    return brand ? `${brand} ${model}` : model;
+}
+
+export const systemLabel = (os: string | null, version?: string | null) => (os ? [os, version].filter(Boolean).join(' ') : null);
+
+export const cityLabel = (city: string | null, country: string | null) =>
+    [city, country ? countryLabel(country) : null].filter(Boolean).join(', ') || 'Lieu inconnu';
+
+export const labels: Record<Dim, (key: string | null) => string> = {
+    sources: key => (key ? SOURCES[key] ?? key : 'Accès direct ou inconnu'),
+    countries: countryLabel,
+    devices: key => DEVICES[key ?? ''] ?? 'Inconnu',
+    browsers: key => key ?? 'Inconnu',
+    systems: key => key ?? 'Inconnu',
+    models: key => modelLabel(key) ?? 'Modèle inconnu',
+    cities: key => {
+        if (!key) return 'Ville inconnue';
+        const [country, city] = key.split('|');
+        return cityLabel(city, country || null);
+    },
 };
 
 export function pageLabel(path: string) {

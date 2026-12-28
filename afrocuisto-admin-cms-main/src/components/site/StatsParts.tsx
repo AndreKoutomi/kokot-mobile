@@ -29,7 +29,7 @@ export function Tile({ label, value, compare, note }: TileProps) {
             <strong>{value}</strong>
             <span className="st-tile-note">
                 {diff !== null && <b className={diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : ''}>{diff > 0 ? '+' : ''}{diff} %</b>}
-                {diff !== null ? ` sur les ${compare!.days} jours d’avant` : note}
+                {diff !== null ? (compare!.days === 1 ? ' sur la veille' : ` sur les ${compare!.days} jours d’avant`) : note}
             </span>
         </div>
     );

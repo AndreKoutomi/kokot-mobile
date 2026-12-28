@@ -70,3 +70,28 @@
   .st-grid, .st-speeds { grid-template-columns: minmax(0, 1fr); }
   .st-speeds .st-speed { grid-column: auto; }
 }
+
+/* Choix de la période */
+.st-period { position: relative; }
+.st-period-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.st-period-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; display: grid; gap: 14px; width: min(360px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-elevated); box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.35); }
+.st-period-mode { justify-self: start; }
+.st-period-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.st-period-fields .form-label { margin: 0; }
+.st-period-fields .form-control { margin-top: 6px; min-height: 40px; padding: 8px 12px; }
+.st-period-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-period-shortcuts button { height: 28px; padding: 0 12px; border-radius: 999px; background: var(--fill); font-size: 13px; font-weight: 500; color: var(--text-secondary); transition: background-color var(--transition-normal), color var(--transition-normal); }
+.st-period-shortcuts button:hover { background: var(--fill-strong); color: var(--text-main); }
+.st-period-error { font-size: 13px; color: var(--danger); }
+.st-period-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.st-period-actions .btn { height: 34px; padding: 0 16px; font-size: 13.5px; }
+
+/* Détail des visites */
+.st-log td { vertical-align: top; }
+.st-log td strong { display: block; font-weight: 500; color: var(--text-main); }
+.st-log td small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-muted); }
+.st-log-when { white-space: nowrap; }
+.st-log-pages summary { width: fit-content; font-weight: 500; color: var(--text-main); cursor: pointer; }
+.st-log-pages ol { margin: 6px 0 4px; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
+.st-log-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--text-muted); }
+.st-log-foot .btn { height: 32px; padding: 0 14px; font-size: 13px; }
