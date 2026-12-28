@@ -508,6 +508,7 @@ fun ProfileScreen(
                                                 OtaStatus.UPDATE_AVAILABLE -> tr("Disponible", "Available", "Disponible")
                                                 OtaStatus.READY_TO_INSTALL -> tr("À installer", "Ready to install", "Lista")
                                                 OtaStatus.DOWNLOADING -> "${(otaState.progress * 100).toInt()} %"
+                                                OtaStatus.INSTALLING -> tr("Installation", "Installing", "Instalando")
                                                 OtaStatus.UP_TO_DATE -> tr("À jour", "Up to date", "Al día")
                                                 else -> ""
                                             },

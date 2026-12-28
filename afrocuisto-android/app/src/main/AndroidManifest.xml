@@ -13,7 +13,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Kokot updates itself from its own site (OtaUpdateManager). With the permission below,
+         Android 12+ installs these updates without asking each time. Never in a Google Play
+         build: Play forbids updating outside Play, so such a build must drop both. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <queries>
         <intent>
@@ -73,6 +77,15 @@
 
         <receiver
             android:name=".service.RecipeProgressActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.ota.OtaInstallReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".data.ota.OtaInstallJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
         <provider

@@ -80,6 +80,8 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
     // Download and installation are a single request: the user is not asked twice.
     var wantsInstall by rememberSaveable { mutableStateOf(false) }
     val mayInstall = remember(isInFront, state.status) { manager.canInstallPackages() }
+    // Android 12+: installed without a dialog when the user leaves Kokot.
+    val installsAlone = remember(isInFront, state.status) { manager.installsWithoutConfirmation() }
 
     LaunchedEffect(isOnline) {
         val isFresh = System.currentTimeMillis() - state.lastCheckedAt < FRESH_CHECK_MS
@@ -134,7 +136,13 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
                 )
                 OtaStatus.READY_TO_INSTALL -> StatusText(
                     tr("La version $version est prête", "Version $version is ready", "La versión $version está lista"),
-                    if (mayInstall) {
+                    if (installsAlone) {
+                        tr(
+                            "Elle s'installera toute seule quand vous quitterez Kokot. Votre compte et vos listes sont conservés.",
+                            "It installs by itself when you leave Kokot. Your account and lists are kept.",
+                            "Se instalará sola cuando salgas de Kokot. Tu cuenta y tus listas se conservan."
+                        )
+                    } else if (mayInstall) {
                         tr(
                             "Android vous demande de confirmer. Votre compte et vos listes sont conservés.",
                             "Android asks you to confirm. Your account and lists are kept.",
@@ -147,6 +155,14 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
                             "Android pide una sola vez que permitas a Kokot instalar sus actualizaciones. Activa el permiso y vuelve aquí."
                         )
                     }
+                )
+                OtaStatus.INSTALLING -> StatusText(
+                    tr("Installation de la version $version…", "Installing version $version…", "Instalando la versión $version…"),
+                    tr(
+                        "Kokot se ferme le temps de l'installation, rouvrez-le ensuite.",
+                        "Kokot closes while it installs, then open it again.",
+                        "Kokot se cierra durante la instalación; ábrelo de nuevo después."
+                    )
                 )
                 OtaStatus.ERROR -> StatusText(
                     when {
@@ -162,7 +178,7 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
                 )
             }
 
-            if (state.status == OtaStatus.CHECKING || state.status == OtaStatus.IDLE) {
+            if (state.status == OtaStatus.CHECKING || state.status == OtaStatus.IDLE || state.status == OtaStatus.INSTALLING) {
                 LinearProgressIndicator(color = Color.White, trackColor = Color.White.copy(alpha = 0.22f), modifier = Modifier.fillMaxWidth())
             }
             if (state.status == OtaStatus.DOWNLOADING) DownloadProgress(state)
@@ -173,7 +189,7 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
                 manager.startHighSpeedDownload()
             }
             when (state.status) {
-                OtaStatus.IDLE, OtaStatus.CHECKING -> Unit
+                OtaStatus.IDLE, OtaStatus.CHECKING, OtaStatus.INSTALLING -> Unit
                 OtaStatus.UPDATE_AVAILABLE -> CardButton(tr("Mettre à jour", "Update", "Actualizar"), onClick = download)
                 OtaStatus.DOWNLOADING -> CardButton(tr("Annuler", "Cancel", "Cancelar"), isMain = false) {
                     haptics.selectionTick()
@@ -181,7 +197,11 @@ internal fun UpdatePage(state: OtaUiState, manager: OtaUpdateManager, palette: P
                     manager.cancelDownload()
                 }
                 OtaStatus.READY_TO_INSTALL -> CardButton(
-                    if (mayInstall) tr("Installer", "Install", "Instalar") else tr("Autoriser et installer", "Allow and install", "Permitir e instalar")
+                    when {
+                        installsAlone -> tr("Installer maintenant", "Install now", "Instalar ahora")
+                        mayInstall -> tr("Installer", "Install", "Instalar")
+                        else -> tr("Autoriser et installer", "Allow and install", "Permitir e instalar")
+                    }
                 ) {
                     haptics.selectionTick()
                     // Without the permission, this opens the settings: the installation follows on the way back.
