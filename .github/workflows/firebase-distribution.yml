@@ -125,9 +125,10 @@ jobs:
 
       - name: Prepare & Rename APK Artifact
         run: |
-          # Nom visible par les utilisateurs au téléchargement
+          # Nom visible par les utilisateurs au téléchargement. Le build y figure toujours : sous un même nom,
+          # un téléphone rouvrirait l'ancien fichier déjà téléchargé au lieu du nouveau.
           if [ "${{ env.TARGET_ENV }}" = "production" ]; then
-            APK_BASENAME="Kokot-${{ env.APP_VERSION }}"
+            APK_BASENAME="Kokot-${{ env.APP_VERSION }}-b${{ env.BUILD_NUMBER }}"
           else
             APK_BASENAME="Kokot-beta-${{ env.APP_VERSION }}-b${{ env.BUILD_NUMBER }}"
           fi
