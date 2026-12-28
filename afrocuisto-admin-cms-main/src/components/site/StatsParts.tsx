@@ -56,7 +56,9 @@ interface DayBarsProps {
 }
 
 export function DayBars({ title, days, pick, format = fmt, unit, max }: DayBarsProps) {
-    const [active, setActive] = useState<number | null>(null);
+    const [hovered, setActive] = useState<number | null>(null);
+    // Le jour survolé peut ne plus exister quand la période raccourcit (30 jours, puis un seul).
+    const active = hovered !== null && hovered < days.length ? hovered : null;
     const values = days.map(pick);
     const top = max ?? niceMax(Math.max(...values.map(value => value ?? 0)));
     const every = Math.ceil(days.length / 6);
