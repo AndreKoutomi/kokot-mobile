@@ -18,6 +18,7 @@ import coil.memory.MemoryCache
 import coil.request.Options
 import okio.Buffer
 import com.afrocuisto.app.data.network.NetworkMonitor
+import com.afrocuisto.app.data.ota.OtaUpdateManager
 import com.afrocuisto.app.data.repository.AppNotificationCenter
 import com.afrocuisto.app.data.repository.MealPlanRepository
 import com.afrocuisto.app.data.repository.RecipeProgressRepository
@@ -35,6 +36,7 @@ class AfrocuistoApplication : Application(), ImageLoaderFactory {
         AppNotificationCenter.init(this)
         RecipeProgressRepository.init(this)
         MealPlanRepository.init(this)
+        OtaUpdateManager.watchAppVisibility(this)
     }
 
     override fun newImageLoader(): ImageLoader {

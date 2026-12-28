@@ -4,15 +4,21 @@ import java.util.concurrent.ConcurrentHashMap
 import java.io.IOException
 import okhttp3.Response
 import okhttp3.Call
+import android.app.Activity
+import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.afrocuisto.app.BuildConfig
 import com.afrocuisto.app.data.network.NetworkMonitor
 import com.afrocuisto.app.service.AppUpdateNotificationManager
+import com.afrocuisto.app.service.CookingTimerService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +71,8 @@ enum class OtaStatus {
     UPDATE_AVAILABLE,
     DOWNLOADING,
     READY_TO_INSTALL,
+    /** The APK is handed to Android: on success Android stops Kokot to replace it. */
+    INSTALLING,
     ERROR
 }
 
@@ -92,7 +100,17 @@ data class OtaUiState(
  *   Cloud Firestore REST documents).
  * - Downloads the signed APK from Firebase Storage / Hosting via OkHttp HTTP/2 using 4 parallel
  *   HTTP Range streams when supported (with 256 KB buffered single-stream fallback) and live Mo/s speed.
- * - Launches the native Android PackageInstaller via `FileProvider` (`REQUEST_INSTALL_PACKAGES`).
+ * - Installs through a [PackageInstaller] session. On Android 12+ the session asks for no
+ *   confirmation (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`, Kokot updating itself), so an update
+ *   downloaded on Wi-Fi is installed when the user leaves Kokot (see [OtaInstallJobService]).
+ *   When Android still wants a confirmation (Android 8-11, or a rule of
+ *   `SessionParams.setRequireUserAction` not met), its dialog is shown while Kokot is in front,
+ *   as before; in the background the update waits for the user's "Installer maintenant".
+ *
+ * GOOGLE PLAY: Play's policy forbids an app from updating itself outside Play. There is no Play
+ * build yet; a build ever distributed through Play must turn this manager off entirely (no check,
+ * no download, no install) and drop `REQUEST_INSTALL_PACKAGES` and
+ * `UPDATE_PACKAGES_WITHOUT_USER_ACTION` from its manifest, for example with a `play` flavor.
  */
 class OtaUpdateManager(private val context: Context) {
 
@@ -221,7 +239,9 @@ class OtaUpdateManager(private val context: Context) {
 
     fun checkForUpdates() {
         val before = _state.value
-        if (before.status == OtaStatus.DOWNLOADING || before.status == OtaStatus.CHECKING) return
+        if (before.status == OtaStatus.DOWNLOADING || before.status == OtaStatus.CHECKING ||
+            before.status == OtaStatus.INSTALLING
+        ) return
         if (!NetworkMonitor.isOnline.value) {
             if (before.availableRelease == null) _state.update { it.copy(status = OtaStatus.ERROR) }
             return
@@ -282,11 +302,16 @@ class OtaUpdateManager(private val context: Context) {
                                 downloadedBytes = 0L
                             )
                         }
-                        AppUpdateNotificationManager.showUpdateAvailable(
-                            context = appContext,
-                            release = release,
-                            isReadyToInstall = false
-                        )
+                        if (installsWithoutConfirmation() && isOnUnmeteredNetwork()) {
+                            // Nothing to ask the user: fetched now on Wi-Fi, installed when they leave Kokot.
+                            startHighSpeedDownload()
+                        } else {
+                            AppUpdateNotificationManager.showUpdateAvailable(
+                                context = appContext,
+                                release = release,
+                                isReadyToInstall = false
+                            )
+                        }
                     }
                 } else {
                     clearPersistedDownload(deleteFiles = true)
@@ -325,7 +350,7 @@ class OtaUpdateManager(private val context: Context) {
 
     fun startHighSpeedDownload() {
         val release = _state.value.availableRelease ?: return
-        if (_state.value.status == OtaStatus.DOWNLOADING) return
+        if (_state.value.status == OtaStatus.DOWNLOADING || _state.value.status == OtaStatus.INSTALLING) return
         activeJob?.cancel()
         activeJob = managerScope.launch {
             val existingApk = withContext(Dispatchers.IO) { findAlreadyDownloadedApk(release) }
@@ -374,6 +399,8 @@ class OtaUpdateManager(private val context: Context) {
                         speedBytesPerSec = 0L
                     )
                 }
+                // Finished while the user was elsewhere: the install need not wait for the next visit.
+                if (!isAppInForeground) onAppBackgrounded()
             } catch (ce: CancellationException) {
                 markDownloadCancelled()
                 throw ce
@@ -440,17 +467,25 @@ class OtaUpdateManager(private val context: Context) {
         }
     }
 
+    /**
+     * True when Android installs this update without asking: Android 12+, Kokot allowed to install
+     * apps, and no refusal of a silent install already seen for this version.
+     */
+    fun installsWithoutConfirmation(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canInstallPackages()) return false
+        val versionCode = _state.value.availableRelease?.versionCode ?: return true
+        return prefs.getInt(KEY_SILENT_REFUSED_VERSION, -1) != versionCode
+    }
+
+    /** The user's "Installer maintenant": installs at once, with Android's dialog where it wants one. */
     fun launchInstall(activityContext: Context): Boolean {
+        if (_state.value.status == OtaStatus.INSTALLING) return false
         val path = _state.value.downloadedApkPath ?: return false
         val apkFile = File(path)
         if (!apkFile.exists()) return false
 
         // Safety check: verify the downloaded APK's packageName strictly matches this app (Beta vs Production)
-        @Suppress("DEPRECATION")
-        val archivePackage = appContext.packageManager
-            .getPackageArchiveInfo(apkFile.absolutePath, 0)
-            ?.packageName
-        if (!archivePackage.isNullOrBlank() && archivePackage != appContext.packageName) {
+        if (!hasOwnPackageName(apkFile)) {
             apkFile.delete()
             _state.update {
                 it.copy(
@@ -472,19 +507,197 @@ class OtaUpdateManager(private val context: Context) {
             return false
         }
 
-        val uri = FileProvider.getUriForFile(
-            activityContext,
-            "${activityContext.packageName}.fileprovider",
-            apkFile
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        activityContext.startActivity(installIntent)
+        installWithSession(apkFile, fromBackground = false)
         // L'installation est lancée : la notification « prête » n'a plus lieu d'être.
         AppUpdateNotificationManager.cancel(appContext)
         return true
+    }
+
+    private fun hasOwnPackageName(apkFile: File): Boolean {
+        @Suppress("DEPRECATION")
+        val archivePackage = appContext.packageManager
+            .getPackageArchiveInfo(apkFile.absolutePath, 0)
+            ?.packageName
+        return archivePackage.isNullOrBlank() || archivePackage == appContext.packageName
+    }
+
+    enum class BackgroundInstall { NOTHING_TO_DO, RETRY_LATER, STARTED }
+
+    /**
+     * Run by [OtaInstallJobService] a while after the user left Kokot. Installs a downloaded
+     * update only when Android needs no confirmation and no cooking timer would be cut short.
+     * [onFinished] is called once the APK is handed to Android, or once it could not be.
+     */
+    internal fun installInBackground(onFinished: () -> Unit): BackgroundInstall {
+        if (isAppInForeground || !installsWithoutConfirmation()) return BackgroundInstall.NOTHING_TO_DO
+        val current = _state.value
+        val release = current.availableRelease ?: return BackgroundInstall.NOTHING_TO_DO
+        val path = current.downloadedApkPath ?: return BackgroundInstall.NOTHING_TO_DO
+        if (current.status != OtaStatus.READY_TO_INSTALL) return BackgroundInstall.NOTHING_TO_DO
+
+        // Installing stops Kokot, and with it a running or paused cooking timer.
+        CookingTimerService.ensureHydrated(appContext)
+        val timer = CookingTimerService.timerState.value
+        if (timer.isRunning || timer.remainingSeconds > 0) return BackgroundInstall.RETRY_LATER
+
+        managerScope.launch {
+            val apkFile = File(path)
+            val isValid = withContext(Dispatchers.IO) { isValidApkForRelease(apkFile, release) }
+            if (!isValid) {
+                clearPersistedDownload(deleteFiles = true)
+                _state.update {
+                    it.copy(status = OtaStatus.UPDATE_AVAILABLE, downloadedApkPath = null, downloadedBytes = 0L)
+                }
+                onFinished()
+                return@launch
+            }
+            if (isAppInForeground || _state.value.status != OtaStatus.READY_TO_INSTALL) {
+                onFinished()
+                return@launch
+            }
+            installWithSession(apkFile, fromBackground = true, onCommitted = onFinished)
+        }
+        return BackgroundInstall.STARTED
+    }
+
+    /**
+     * Writes the APK into a [PackageInstaller] session and commits it. On Android 12+ the session
+     * asks for no confirmation; Android answers in [onInstallStatus], through [OtaInstallReceiver].
+     */
+    private fun installWithSession(apkFile: File, fromBackground: Boolean, onCommitted: () -> Unit = {}) {
+        val previous = _state.value.status
+        _state.update { it.copy(status = OtaStatus.INSTALLING) }
+        managerScope.launch {
+            val committed = withContext(Dispatchers.IO) { runCatching { commitSession(apkFile) } }
+            if (committed.isFailure) {
+                _state.update {
+                    it.copy(status = if (fromBackground) previous else OtaStatus.ERROR)
+                }
+            }
+            onCommitted()
+        }
+    }
+
+    private fun commitSession(apkFile: File) {
+        val installer = appContext.packageManager.packageInstaller
+        // A session left by an earlier attempt (dialog dismissed, process stopped) is dropped.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(appContext.packageName)
+            setSize(apkFile.length())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Honoured when Kokot updates itself, declares UPDATE_PACKAGES_WITHOUT_USER_ACTION and
+                // holds REQUEST_INSTALL_PACKAGES, and the new APK targets a recent enough SDK
+                // (34+ on Android 16). Otherwise Android answers STATUS_PENDING_USER_ACTION.
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
+        val sessionId = installer.createSession(params)
+        try {
+            installer.openSession(sessionId).use { session ->
+                apkFile.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, apkFile.length()).use { output ->
+                        input.copyTo(output, 1 shl 20)
+                        session.fsync(output)
+                    }
+                }
+                val statusIntent = Intent(appContext, OtaInstallReceiver::class.java)
+                    .setAction(OtaInstallReceiver.ACTION_INSTALL_STATUS)
+                // Mutable: Android adds the status and, if needed, its confirmation intent.
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val statusReceiver = PendingIntent.getBroadcast(appContext, sessionId, statusIntent, flags)
+                session.commit(statusReceiver.intentSender)
+            }
+        } catch (t: Throwable) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw t
+        }
+    }
+
+    /** Android's answer to a committed session. On success of a self-update Kokot is usually already stopped. */
+    internal fun onInstallStatus(intent: Intent) {
+        val release = _state.value.availableRelease
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                }
+                if (isAppInForeground && confirmIntent != null) {
+                    // Android 8-11, or a rule for silent updates not met: the user confirms, as before.
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val shown = runCatching { appContext.startActivity(confirmIntent) }.isSuccess
+                    if (!shown) _state.update { it.copy(status = OtaStatus.READY_TO_INSTALL) }
+                } else {
+                    // Never a dialog over another app: this version waits for "Installer maintenant".
+                    val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                    if (sessionId >= 0) {
+                        runCatching { appContext.packageManager.packageInstaller.abandonSession(sessionId) }
+                    }
+                    release?.let { prefs.edit().putInt(KEY_SILENT_REFUSED_VERSION, it.versionCode).apply() }
+                    _state.update { it.copy(status = OtaStatus.READY_TO_INSTALL) }
+                    release?.let {
+                        AppUpdateNotificationManager.showUpdateAvailable(appContext, it, isReadyToInstall = true)
+                    }
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                clearPersistedDownload(deleteFiles = true)
+                AppUpdateNotificationManager.cancel(appContext)
+                _state.update {
+                    it.copy(
+                        status = OtaStatus.UP_TO_DATE,
+                        availableRelease = null,
+                        downloadedApkPath = null,
+                        downloadedBytes = 0L,
+                        totalBytes = 0L
+                    )
+                }
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // The user declined Android's dialog: the update stays ready.
+                _state.update { it.copy(status = OtaStatus.READY_TO_INSTALL) }
+            }
+            PackageInstaller.STATUS_FAILURE_INVALID,
+            PackageInstaller.STATUS_FAILURE_CONFLICT,
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> {
+                // This APK will never install: it is dropped and downloaded again on request.
+                clearPersistedDownload(deleteFiles = true)
+                _state.update {
+                    it.copy(status = OtaStatus.ERROR, downloadedApkPath = null, downloadedBytes = 0L)
+                }
+            }
+            else -> {
+                // Blocked, storage or other failure: the APK is kept. Not retried silently for this version.
+                release?.let { prefs.edit().putInt(KEY_SILENT_REFUSED_VERSION, it.versionCode).apply() }
+                _state.update {
+                    it.copy(status = if (isAppInForeground) OtaStatus.ERROR else OtaStatus.READY_TO_INSTALL)
+                }
+            }
+        }
+    }
+
+    /** The user left Kokot: a ready update that needs no confirmation is installed a little later. */
+    private fun onAppBackgrounded() {
+        if (_state.value.status == OtaStatus.READY_TO_INSTALL && installsWithoutConfirmation()) {
+            OtaInstallJobService.schedule(appContext)
+        }
+    }
+
+    private fun onAppForegrounded() {
+        OtaInstallJobService.cancel(appContext)
+    }
+
+    private fun isOnUnmeteredNetwork(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return !cm.isActiveNetworkMetered
     }
 
     private class OtaNotPublishedException : Exception()
@@ -732,6 +945,41 @@ class OtaUpdateManager(private val context: Context) {
         private const val PREFS_NAME = "afrocuisto_ota_prefs"
         private const val KEY_DOWNLOADED_RELEASE_JSON = "downloaded_release_json"
         private const val KEY_DOWNLOADED_APK_PATH = "downloaded_apk_path"
+        private const val KEY_SILENT_REFUSED_VERSION = "silent_install_refused_version"
+
+        /** True while one of Kokot's activities is started (visible). */
+        @Volatile
+        var isAppInForeground: Boolean = false
+            private set
+
+        /** Called once from [android.app.Application.onCreate]: tells when the user leaves or comes back. */
+        fun watchAppVisibility(application: Application) {
+            application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+                private var startedActivities = 0
+
+                override fun onActivityStarted(activity: Activity) {
+                    startedActivities++
+                    if (!isAppInForeground) {
+                        isAppInForeground = true
+                        instance?.onAppForegrounded()
+                    }
+                }
+
+                override fun onActivityStopped(activity: Activity) {
+                    startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                    if (startedActivities == 0 && !activity.isChangingConfigurations) {
+                        isAppInForeground = false
+                        instance?.onAppBackgrounded()
+                    }
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            })
+        }
 
         @Volatile
         private var instance: OtaUpdateManager? = null
