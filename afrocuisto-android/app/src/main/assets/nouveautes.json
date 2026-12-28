@@ -1,10 +1,10 @@
 [
   {
-    "title": { "fr": "Des notes qui comptent", "en": "Ratings that count", "es": "Notas que cuentan" },
+    "title": { "fr": "Des mises à jour sans y penser", "en": "Updates without a thought", "es": "Actualizaciones sin pensarlo" },
     "text": {
-      "fr": "La note d'une recette est maintenant la moyenne des avis de la communauté. Donnez vos étoiles : elles comptent pour tous.",
-      "en": "A recipe's rating is now the average of the community's reviews. Give your stars: they count for everyone.",
-      "es": "La nota de una receta es ahora la media de las opiniones de la comunidad. Da tus estrellas: cuentan para todos."
+      "fr": "Sur Android 12 et plus, Kokot se met à jour tout seul : il télécharge la nouvelle version en Wi-Fi et l'installe une minute après que vous avez quitté l'app, jamais pendant un minuteur de cuisson.",
+      "en": "On Android 12 and later, Kokot updates itself: it downloads the new version on Wi-Fi and installs it a minute after you leave the app, never during a cooking timer.",
+      "es": "En Android 12 y posteriores, Kokot se actualiza solo: descarga la nueva versión por Wi-Fi y la instala un minuto después de que salgas de la app, nunca durante un temporizador de cocina."
     }
   }
 ]
