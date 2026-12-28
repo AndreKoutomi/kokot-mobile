@@ -24,6 +24,44 @@ class OtaInstallReceiver : BroadcastReceiver() {
 }
 
 /**
+ * Downloads an update found while Kokot needs no confirmation to install it, on Wi-Fi only. Android
+ * freezes an app about 30 seconds after it leaves the screen, which stopped a download run by the
+ * app alone; a running job keeps Kokot awake until the APK is complete, then [OtaInstallJobService]
+ * installs it.
+ */
+class OtaDownloadJobService : JobService() {
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        OtaUpdateManager.getInstance(applicationContext).downloadInBackground { retry ->
+            jobFinished(params, retry)
+        }
+        return true
+    }
+
+    /** Android ends the job (time limit, Wi-Fi lost): the download starts over at the next run. */
+    override fun onStopJob(params: JobParameters): Boolean {
+        OtaUpdateManager.getInstance(applicationContext).stopBackgroundDownload()
+        return true
+    }
+
+    companion object {
+        private const val JOB_ID = 4202
+
+        /** No-op while the job is already waiting or running: scheduling it again would stop it. */
+        fun schedule(context: Context, expectedBytes: Long = 0L) {
+            val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val job = JobInfo.Builder(JOB_ID, ComponentName(context, OtaDownloadJobService::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                .setRequiresStorageNotLow(true)
+                .apply { if (expectedBytes > 0L) setEstimatedNetworkBytes(expectedBytes, 0L) }
+                .build()
+            runCatching { scheduler.schedule(job) }
+        }
+    }
+}
+
+/**
  * Installs a downloaded update once the user has left Kokot for a minute. The delay lets a short
  * trip elsewhere (sign-in page, share sheet, Android's settings) pass without an install, and a job
  * runs even though Android freezes apps soon after they leave the screen.
