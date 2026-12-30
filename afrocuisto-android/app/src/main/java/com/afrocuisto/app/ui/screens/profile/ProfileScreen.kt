@@ -188,9 +188,9 @@ fun ProfileScreen(
     val prefs by prefsRepo.preferencesFlow.collectAsState(initial = UserPreferencesState())
     val voiceId by voicePrefs.selectedVoiceId.collectAsState(initial = GeminiVoiceCatalog.voices.first().id)
     val otaState by otaManager.state.collectAsState()
-    val favoriteIds by recipeRepository.favoriteIds.collectAsState(initial = emptySet())
-    val recipes by recipeRepository.recipes.collectAsState(initial = emptyList())
-    val kidsRecipes by recipeRepository.kidsRecipes.collectAsState(initial = emptyList())
+    val favoriteIds by recipeRepository.favoriteIds.collectAsState()
+    val recipes by recipeRepository.recipes.collectAsState()
+    val kidsRecipes by recipeRepository.kidsRecipes.collectAsState()
     val currency by shoppingRepository.currency.collectAsState()
     val plan by MealPlanRepository.mealsByDate.collectAsState()
 

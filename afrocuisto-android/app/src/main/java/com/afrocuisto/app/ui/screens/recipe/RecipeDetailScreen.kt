@@ -347,14 +347,14 @@ fun RecipeDetailScreen(
     val prefsRepo = userPreferencesRepository ?: remember { UserPreferencesRepository(context.applicationContext) }
     val userPrefs by prefsRepo.preferencesFlow.collectAsState(initial = initialUserPrefs)
 
-    val allRecipes by repository.recipes.collectAsState(initial = emptyList())
+    val allRecipes by repository.recipes.collectAsState()
     val recipe = remember(recipeId, allRecipes) {
         allRecipes.find { it.id == recipeId } ?: repository.getRecipeById(recipeId)
     }
     val kidsMoment = if (isForKids) recipe?.let(::kidsMomentOf) else null
     val palette = rememberRecipePalette(isDark, kidsMoment)
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
-    val homeSections by repository.homeSections.collectAsState(initial = emptyList())
+    val favoriteIds by repository.favoriteIds.collectAsState()
+    val homeSections by repository.homeSections.collectAsState()
     val pageSettings = remember(homeSections) {
         homeSections.pageSettings(SECTION_RECIPE_PAGE, RecipePageSettings())
     }

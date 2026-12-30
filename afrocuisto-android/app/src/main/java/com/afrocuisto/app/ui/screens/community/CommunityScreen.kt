@@ -184,7 +184,7 @@ fun CommunityScreen(
     val posts by repository.posts.collectAsState(initial = emptyList())
     val stories by repository.stories.collectAsState(initial = emptyList())
     val storyBuckets = remember(stories) { groupStoriesByAuthor(stories) }
-    val recipes by recipeRepository.recipes.collectAsState(initial = emptyList())
+    val recipes by recipeRepository.recipes.collectAsState()
     val scope = rememberCoroutineScope()
     val haptics = rememberAfroHaptics()
     val context = LocalContext.current

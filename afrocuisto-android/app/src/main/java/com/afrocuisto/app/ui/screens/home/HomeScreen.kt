@@ -192,10 +192,10 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val searchFocusRequester = remember { FocusRequester() }
 
-    val recipes by repository.recipes.collectAsState(initial = emptyList())
-    val kidsRecipes by repository.kidsRecipes.collectAsState(initial = emptyList())
-    val homeSections by repository.homeSections.collectAsState(initial = emptyList())
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val recipes by repository.recipes.collectAsState()
+    val kidsRecipes by repository.kidsRecipes.collectAsState()
+    val homeSections by repository.homeSections.collectAsState()
+    val favoriteIds by repository.favoriteIds.collectAsState()
     val notifications by AppNotificationCenter.notifications.collectAsState()
     val activeRecipeProgress by RecipeProgressRepository.activeProgress.collectAsState()
     val unreadNotificationCount = remember(notifications, activeRecipeProgress) {

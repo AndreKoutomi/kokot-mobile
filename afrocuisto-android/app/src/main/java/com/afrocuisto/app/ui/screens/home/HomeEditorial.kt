@@ -33,6 +33,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -160,6 +161,9 @@ internal fun Modifier.homeReveal(scroll: ScrollState): Modifier = composed {
             // The last blocks can never travel the full distance: the end of the page completes them.
             val end = 1f - (scroll.maxValue - scroll.value) / run
             val p = RevealEasing.transform(maxOf(entered, end).coerceIn(0f, 1f))
+            // Alpha applied to each drawing directly: no offscreen buffer per block while the
+            // page scrolls, which is what made the start of a scroll stutter.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = 0.25f + 0.75f * p
             translationY = (1f - p) * 34.dp.toPx()
             val s = 0.955f + 0.045f * p

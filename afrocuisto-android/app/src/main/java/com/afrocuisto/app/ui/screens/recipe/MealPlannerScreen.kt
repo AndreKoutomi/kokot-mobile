@@ -201,9 +201,9 @@ fun MealPlannerScreen(
     val haptics = rememberAfroHaptics()
     val wide = rememberIsWideLayout()
 
-    val recipes by repository.recipes.collectAsState(initial = emptyList())
+    val recipes by repository.recipes.collectAsState()
     val recipesById = remember(recipes) { recipes.associateBy { it.id } }
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val favoriteIds by repository.favoriteIds.collectAsState()
     val plan by MealPlanRepository.mealsByDate.collectAsState()
 
     var today by remember { mutableStateOf(LocalDate.now()) }

@@ -1,10 +1,18 @@
 [
   {
-    "title": { "fr": "Des mises à jour sans y penser", "en": "Updates without a thought", "es": "Actualizaciones sin pensarlo" },
+    "title": { "fr": "Une app plus fluide", "en": "A smoother app", "es": "Una app más fluida" },
     "text": {
-      "fr": "Sur Android 12 et plus, Kokot se met à jour tout seul : il télécharge la nouvelle version en Wi-Fi et l'installe une minute après que vous avez quitté l'app, jamais pendant un minuteur de cuisson.",
-      "en": "On Android 12 and later, Kokot updates itself: it downloads the new version on Wi-Fi and installs it a minute after you leave the app, never during a cooking timer.",
-      "es": "En Android 12 y posteriores, Kokot se actualiza solo: descarga la nueva versión por Wi-Fi y la instala un minuto después de que salgas de la app, nunca durante un temporizador de cocina."
+      "fr": "Passer d'un onglet à l'autre et faire défiler l'accueil se fait sans à-coups : les pages s'affichent tout de suite avec leurs recettes.",
+      "en": "Switching tabs and scrolling the home page no longer stutter: pages show up right away with their recipes.",
+      "es": "Cambiar de pestaña y desplazar la página de inicio ya no da tirones: las páginas aparecen enseguida con sus recetas."
+    }
+  },
+  {
+    "title": { "fr": "Plus de flash à l'ouverture", "en": "No more flash on opening", "es": "Sin destello al abrir" },
+    "text": {
+      "fr": "Une recette, comme chaque page, apparaît en douceur, sans laisser voir l'écran précédent un court instant.",
+      "en": "A recipe, like every page, now fades in smoothly, without the previous screen showing through for a moment.",
+      "es": "Una receta, como cada página, aparece con suavidad, sin dejar ver la pantalla anterior por un instante."
     }
   }
 ]

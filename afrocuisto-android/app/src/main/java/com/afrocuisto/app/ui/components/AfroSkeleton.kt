@@ -266,6 +266,14 @@ fun AfroDeferredScreen(
     }
 
     Box(modifier.fillMaxSize()) {
+        // The skeleton stays fully opaque UNDER the page while the page fades in on top of it.
+        // Cross-fading both layers (page in, skeleton out) left them half transparent together
+        // mid-way, so the screen underneath flashed through for a moment.
+        if (!wasRevealedOnEntry && reveal.value < 1f) {
+            Box(Modifier.fillMaxSize()) {
+                skeleton()
+            }
+        }
         if (revealed) {
             Box(
                 Modifier
@@ -283,15 +291,6 @@ fun AfroDeferredScreen(
                     )
             ) {
                 content()
-            }
-        }
-        if (!wasRevealedOnEntry && reveal.value < 1f) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 1f - reveal.value }
-            ) {
-                skeleton()
             }
         }
     }

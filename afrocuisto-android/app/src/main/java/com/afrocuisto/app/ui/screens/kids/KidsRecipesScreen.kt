@@ -131,8 +131,8 @@ fun KidsRecipesScreen(
 ) {
     val isNight = isAfroDarkTheme()
     val haptics = rememberAfroHaptics()
-    val dishes by repository.kidsRecipes.collectAsState(initial = emptyList())
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val dishes by repository.kidsRecipes.collectAsState()
+    val favoriteIds by repository.favoriteIds.collectAsState()
 
     var selected by rememberSaveable { mutableStateOf(0) }
     val shown = remember(dishes, selected) {

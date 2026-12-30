@@ -154,7 +154,7 @@ jobs:
           file: build-output/${{ env.APK_BASENAME }}.apk
           releaseNotes: |
             Kokot [${{ env.TARGET_ENV }}] — v${{ env.APP_VERSION }} (Build #${{ env.BUILD_NUMBER }})
-            Un compte reste ouvert sur un seul appareil à la fois, avec un message sur l'ancien appareil.
+            Navigation et défilement de l'accueil plus fluides ; plus de flash à l'ouverture d'une recette.
             Branche: ${{ github.ref_name }} (${{ github.sha }})
 
       - name: Publish OTA APK to GitHub Release

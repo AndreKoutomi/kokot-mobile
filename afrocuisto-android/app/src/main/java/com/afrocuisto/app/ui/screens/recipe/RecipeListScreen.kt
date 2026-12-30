@@ -90,9 +90,9 @@ fun RecipeListScreen(
     val colorScheme = MaterialTheme.colorScheme
     val isDark = isAfroDarkTheme()
     val haptics = rememberAfroHaptics()
-    val recipes by repository.recipes.collectAsState(initial = emptyList())
-    val homeSections by repository.homeSections.collectAsState(initial = emptyList())
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val recipes by repository.recipes.collectAsState()
+    val homeSections by repository.homeSections.collectAsState()
+    val favoriteIds by repository.favoriteIds.collectAsState()
 
     val categories = remember(recipes, homeSections) {
         val all = buildAllCategories(recipes, homeSections)

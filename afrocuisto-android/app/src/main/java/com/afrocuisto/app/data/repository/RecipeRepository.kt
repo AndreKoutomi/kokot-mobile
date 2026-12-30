@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -69,17 +71,19 @@ class RecipeRepository {
         .build()
 
     private val _recipes = sharedRecipes
-    val recipes: Flow<List<Recipe>> = sharedRecipes.map { list -> list.filterNot { it.isKids } }
-    val kidsRecipes: Flow<List<Recipe>> = sharedRecipes.map { list -> kidsDishes(list) }
+    // StateFlows so a screen gets the catalogue on its very first frame, instead of an empty
+    // list followed one frame later by the whole page being built a second time.
+    val recipes: StateFlow<List<Recipe>> = sharedAdultRecipes
+    val kidsRecipes: StateFlow<List<Recipe>> = sharedKidsRecipes
 
     private val _homeSections = sharedHomeSections
-    val homeSections: Flow<List<HomeSection>> = sharedHomeSections.asStateFlow()
+    val homeSections: StateFlow<List<HomeSection>> = sharedHomeSections.asStateFlow()
 
     private val _notifications = MutableStateFlow<List<AppNotificationItem>>(emptyList())
     val notifications: Flow<List<AppNotificationItem>> = _notifications.asStateFlow()
 
     private val _favoriteIds = sharedFavoriteIds
-    val favoriteIds: Flow<Set<String>> = sharedFavoriteIds.asStateFlow()
+    val favoriteIds: StateFlow<Set<String>> = sharedFavoriteIds.asStateFlow()
 
     val favoriteAddedEvents: Flow<FavoriteAddedEvent?> = sharedFavoriteAddedEvent.asStateFlow()
 
@@ -295,6 +299,14 @@ class RecipeRepository {
         private var appContextRef: android.content.Context? = null
         private var favPrefs: android.content.SharedPreferences? = null
         private val sharedRecipes = MutableStateFlow<List<Recipe>>(getMockRecipes())
+        // Derived once for the whole app, computed where the catalogue changes (Unconfined).
+        private val derivedScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        private val sharedAdultRecipes: StateFlow<List<Recipe>> = sharedRecipes
+            .map { list -> list.filterNot { it.isKids } }
+            .stateIn(derivedScope, SharingStarted.Eagerly, sharedRecipes.value.filterNot { it.isKids })
+        private val sharedKidsRecipes: StateFlow<List<Recipe>> = sharedRecipes
+            .map { list -> kidsDishes(list) }
+            .stateIn(derivedScope, SharingStarted.Eagerly, kidsDishes(sharedRecipes.value))
         private val sharedHomeSections = MutableStateFlow<List<HomeSection>>(emptyList())
         private val sharedFavoriteIds = MutableStateFlow<Set<String>>(emptySet())
         private val sharedFavoriteAddedEvent = MutableStateFlow<FavoriteAddedEvent?>(null)

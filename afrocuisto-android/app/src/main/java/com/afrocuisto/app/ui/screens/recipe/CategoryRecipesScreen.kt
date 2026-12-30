@@ -87,8 +87,8 @@ fun CategoryRecipesScreen(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = isAfroDarkTheme()
-    val recipes by repository.recipes.collectAsState(initial = emptyList())
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val recipes by repository.recipes.collectAsState()
+    val favoriteIds by repository.favoriteIds.collectAsState()
     val category = remember(categoryId) { findCategorySpec(categoryId) ?: HOME_CATEGORIES.first() }
 
     var query by remember { mutableStateOf("") }

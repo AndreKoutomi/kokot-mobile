@@ -59,8 +59,8 @@ fun FavoritesScreen(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isDark = isAfroDarkTheme()
-    val recipes by repository.recipes.collectAsState(initial = emptyList())
-    val favoriteIds by repository.favoriteIds.collectAsState(initial = emptySet())
+    val recipes by repository.recipes.collectAsState()
+    val favoriteIds by repository.favoriteIds.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
